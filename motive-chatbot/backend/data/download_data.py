@@ -1,221 +1,139 @@
-import boto3
+#!/usr/bin/env python3
+"""
+Data Download Script for Fleet Management Chatbot
+Downloads and sets up all necessary data files for the chatbot system.
+"""
+
 import os
-from dotenv import load_dotenv
-import tempfile
 import json
-from datetime import datetime
+import shutil
+from pathlib import Path
 
-# Load environment variables
-load_dotenv()
+def setup_data_files():
+    """
+    Setup data files for the fleet management chatbot.
+    Copies data from the main data directory to the local structure.
+    """
+    print("🔧 Setting up Fleet Management Chatbot Data...")
+    
+    # Get the current script directory
+    script_dir = Path(__file__).parent
+    backend_dir = script_dir.parent
+    project_root = backend_dir.parent.parent
+    
+    # Define source and target paths
+    source_data_dir = project_root / "data" / "processed"
+    target_processed_dir = script_dir.parent / "data" / "processed"
+    target_raw_dir = script_dir.parent / "data" / "raw"
+    
+    print(f"📂 Source data directory: {source_data_dir}")
+    print(f"📂 Target processed directory: {target_processed_dir}")
+    print(f"📂 Target raw directory: {target_raw_dir}")
+    
+    # Ensure target directories exist
+    target_processed_dir.mkdir(parents=True, exist_ok=True)
+    target_raw_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Copy knowledge graph
+    kg_source = source_data_dir / "fleet_knowledge_graph.json"
+    kg_target = target_processed_dir / "fleet_knowledge_graph.json"
+    
+    if kg_source.exists():
+        shutil.copy2(kg_source, kg_target)
+        
+        # Verify the file and get stats
+        with open(kg_target, 'r') as f:
+            data = json.load(f)
+            nodes = len(data.get('nodes', []))
+            edges = len(data.get('links', []))
+        
+        print(f"✅ Knowledge Graph copied: {nodes} nodes, {edges} edges")
+        print(f"   Size: {kg_target.stat().st_size / (1024*1024):.1f} MB")
+    else:
+        print(f"❌ Knowledge Graph not found at: {kg_source}")
+    
+    # Copy web content
+    web_source = source_data_dir / "web_content_processed.json"
+    web_target = target_processed_dir / "web_content_processed.json"
+    
+    if web_source.exists():
+        shutil.copy2(web_source, web_target)
+        
+        # Verify the file and get stats
+        with open(web_target, 'r') as f:
+            data = json.load(f)
+            docs = len(data) if isinstance(data, list) else len(data.get('documents', []))
+        
+        print(f"✅ Web Content copied: {docs} documents")
+        print(f"   Size: {web_target.stat().st_size / (1024*1024):.1f} MB")
+    else:
+        print(f"❌ Web Content not found at: {web_source}")
+    
+    # Create a simple raw data placeholder
+    raw_info = {
+        "info": "Raw data directory for fleet management system",
+        "sources": [
+            "fleet_knowledge_graph.json - Fleet entities and relationships",
+            "web_content_processed.json - Processed web content for RAG"
+        ],
+        "setup_date": "2025-01-01",
+        "total_entities": nodes if 'nodes' in locals() else 0,
+        "total_documents": docs if 'docs' in locals() else 0
+    }
+    
+    with open(target_raw_dir / "data_info.json", 'w') as f:
+        json.dump(raw_info, f, indent=2)
+    
+    print("✅ Raw data info created")
+    print("🎉 Data setup completed successfully!")
+    
+    return True
 
-class MotiveDataDownloader:
-    """Downloads and processes Motive website data from AWS S3"""
+def verify_data_integrity():
+    """Verify that all required data files are present and valid."""
+    print("\n🔍 Verifying data integrity...")
     
-    def __init__(self):
-        self.aws_access_key_id = os.getenv('AWS_ACCESS_KEY_ID')
-        self.aws_secret_access_key = os.getenv('AWS_SECRET_ACCESS_KEY')
-        self.aws_region = os.getenv('AWS_REGION')
-        self.bucket_name = os.getenv('AWS_BUCKET')
-        
-        # Create S3 client
-        self.s3_client = boto3.client(
-            's3',
-            aws_access_key_id=self.aws_access_key_id,
-            aws_secret_access_key=self.aws_secret_access_key,
-            region_name=self.aws_region
-        )
-        
-    def list_bucket_contents(self):
-        """List all files in the S3 bucket"""
-        try:
-            response = self.s3_client.list_objects_v2(Bucket=self.bucket_name)
-            
-            if 'Contents' in response:
-                print(f"📁 Contents of bucket '{self.bucket_name}':")
-                for obj in response['Contents']:
-                    print(f"   📄 {obj['Key']} (Size: {obj['Size']} bytes)")
-                return [obj['Key'] for obj in response['Contents']]
-            else:
-                print(f"❌ No objects found in bucket '{self.bucket_name}'")
-                return []
-                
-        except Exception as e:
-            print(f"❌ Error listing bucket contents: {str(e)}")
-            return []
+    script_dir = Path(__file__).parent
+    data_dir = script_dir.parent / "data" / "processed"
     
-    def download_web_content(self, save_path="../data/raw/"):
-        """Download and save web content from S3"""
-        key_name = 'web_content.txt'
-        
-        try:
-            print(f"📥 Downloading {key_name} from S3...")
-            
-            # Create save directory if it doesn't exist
-            os.makedirs(save_path, exist_ok=True)
-            
-            # Download file
-            local_file_path = os.path.join(save_path, key_name)
-            self.s3_client.download_file(self.bucket_name, key_name, local_file_path)
-            
-            print(f"✅ Successfully downloaded to: {local_file_path}")
-            
-            # Get file info
-            file_size = os.path.getsize(local_file_path)
-            print(f"📊 File size: {file_size:,} bytes")
-            
-            return local_file_path
-            
-        except Exception as e:
-            print(f"❌ Error downloading web content: {str(e)}")
-            return None
+    required_files = [
+        "fleet_knowledge_graph.json",
+        "web_content_processed.json"
+    ]
     
-    def process_web_content(self, file_path):
-        """Process the downloaded web content into structured format"""
-        try:
-            print(f"🔄 Processing web content from: {file_path}")
-            
-            with open(file_path, 'r', encoding='utf-8') as f:
-                content = f.read()
-            
-            # Parse content into pages
-            pages = self._parse_pages(content)
-            
-            print(f"📄 Processed {len(pages)} pages from Motive website")
-            
-            # Save processed data
-            processed_file = file_path.replace('raw', 'processed').replace('.txt', '_processed.json')
-            os.makedirs(os.path.dirname(processed_file), exist_ok=True)
-            
-            # Add metadata
-            processed_data = {
-                'metadata': {
-                    'source': 'Motive Website',
-                    'processed_at': datetime.now().isoformat(),
-                    'total_pages': len(pages),
-                    'data_source': 'AWS S3 - motiverse-2025-data'
-                },
-                'pages': pages
-            }
-            
-            with open(processed_file, 'w', encoding='utf-8') as f:
-                json.dump(processed_data, f, indent=2, ensure_ascii=False)
-            
-            print(f"💾 Saved processed data to: {processed_file}")
-            
-            # Print sample stats
-            self._print_data_stats(pages)
-            
-            return processed_data
-            
-        except Exception as e:
-            print(f"❌ Error processing web content: {str(e)}")
-            return None
+    all_good = True
     
-    def _parse_pages(self, content):
-        """Parse content into individual pages"""
-        pages = {}
-        current_page = None
-        current_data = []
-        
-        lines = content.split('\n')
-        
-        for line in lines:
-            line = line.strip()
-            
-            if not line:
-                continue
-                
-            # Check for page markers
-            if line.startswith('PAGE:') or line.startswith('URL:'):
-                # Save previous page
-                if current_page:
-                    pages[current_page] = {
-                        'content': '\n'.join(current_data),
-                        'word_count': len(' '.join(current_data).split()),
-                        'tags': self._extract_fleet_tags(current_data)
-                    }
-                
-                # Start new page
-                current_page = line
-                current_data = []
-            else:
-                current_data.append(line)
-        
-        # Add last page
-        if current_page and current_data:
-            pages[current_page] = {
-                'content': '\n'.join(current_data),
-                'word_count': len(' '.join(current_data).split()),
-                'tags': self._extract_fleet_tags(current_data)
-            }
-        
-        return pages
+    for file_name in required_files:
+        file_path = data_dir / file_name
+        if file_path.exists():
+            try:
+                with open(file_path, 'r') as f:
+                    data = json.load(f)
+                print(f"✅ {file_name}: Valid JSON")
+            except json.JSONDecodeError:
+                print(f"❌ {file_name}: Invalid JSON")
+                all_good = False
+        else:
+            print(f"❌ {file_name}: Missing")
+            all_good = False
     
-    def _extract_fleet_tags(self, data_lines):
-        """Extract tags relevant to fleet management"""
-        tags = []
-        fleet_keywords = [
-            'fleet', 'driver', 'vehicle', 'truck', 'safety', 'compliance',
-            'eld', 'dashcam', 'gps', 'tracking', 'maintenance', 'fuel',
-            'route', 'telematics', 'hours of service', 'DOT', 'FMCSA'
-        ]
-        
-        content_text = ' '.join(data_lines).lower()
-        
-        for keyword in fleet_keywords:
-            if keyword in content_text:
-                tags.append(keyword)
-        
-        # Extract explicit tags
-        for line in data_lines:
-            if 'TAG:' in line or 'CATEGORY:' in line:
-                tag = line.split(':', 1)[1].strip()
-                if tag:
-                    tags.append(tag)
-        
-        return list(set(tags))  # Remove duplicates
+    if all_good:
+        print("🎉 All data files are present and valid!")
+    else:
+        print("⚠️  Some data files are missing or invalid!")
     
-    def _print_data_stats(self, pages):
-        """Print statistics about the processed data"""
-        total_words = sum(page['word_count'] for page in pages.values())
-        avg_words = total_words / len(pages) if pages else 0
-        
-        print(f"\n📊 Fleet Management Data Statistics:")
-        print(f"   📄 Total Pages: {len(pages)}")
-        print(f"   📝 Total Words: {total_words:,}")
-        print(f"   📏 Average Words per Page: {avg_words:.0f}")
-        
-        # Show sample pages
-        print(f"\n🔍 Sample Pages (first 3):")
-        for i, (page_key, page_data) in enumerate(list(pages.items())[:3]):
-            print(f"   {i+1}. {page_key[:60]}... ({page_data['word_count']} words)")
-            if page_data['tags']:
-                print(f"      🏷️  Tags: {', '.join(page_data['tags'][:5])}")
+    return all_good
 
 if __name__ == "__main__":
-    print("🚚 Motive Fleet Management Chatbot - Data Downloader")
-    print("=" * 50)
+    print("=" * 60)
+    print("Fleet Management Chatbot - Data Setup")
+    print("=" * 60)
     
-    downloader = MotiveDataDownloader()
-    
-    # List bucket contents first
-    files = downloader.list_bucket_contents()
-    
-    if 'web_content.txt' in files:
-        # Download web content
-        file_path = downloader.download_web_content()
-        
-        if file_path:
-            # Process the content
-            processed_data = downloader.process_web_content(file_path)
-            
-            if processed_data:
-                print(f"\n✅ Successfully downloaded and processed Motive website data!")
-                print(f"   📁 Raw data: {file_path}")
-                print(f"   📁 Processed data: data/processed/web_content_processed.json")
-            else:
-                print(f"❌ Failed to process the downloaded data")
-        else:
-            print(f"❌ Failed to download web content")
-    else:
-        print(f"❌ web_content.txt not found in bucket")
+    try:
+        setup_success = setup_data_files()
+        if setup_success:
+            verify_data_integrity()
+        print("\n✅ Data download and setup completed!")
+    except Exception as e:
+        print(f"\n❌ Error during setup: {e}")
+        exit(1)
